@@ -1,7 +1,8 @@
 # Godhuli — Complete Folder & File Structure
 
-**Derived from:** godhuli-spec.md v1.0  
+**Derived from:** godhuli-spec.md v1.0.4  
 **Generated:** 2026-05-24  
+**Last updated:** 2026-05-24 (Phase 1 Code Generation — `helper-schema.php` confirmed; spec §30 implementation decisions recorded)  
 **Status:** Authoritative file tree for all implementation phases
 
 Annotation key used in this document:
@@ -10,6 +11,7 @@ Annotation key used in this document:
 - `[implied]`   — Not named in spec but required by a spec decision; reason noted
 - `[deferred]`  — Created as placeholder; content gated on a deferred decision (D-N)
 - `[git-ignore]`— Compiled output; never committed
+- `[impl §30-N]`— Confirmed by Phase 1 implementation decision IMP-N (see spec §30)
 
 ---
 
@@ -207,15 +209,15 @@ godhuli/
 │   │   └── class-godhuli-accessibility.php  [spec §5]  Skip links, ARIA injection, focus management.
 │   │
 │   ├── hooks/                     [spec §4, §5]
-│   │   ├── hooks-header.php       [spec §5]  All godhuli_header_* and godhuli_topbar_* callbacks.
-│   │   ├── hooks-footer.php       [spec §5]  All godhuli_footer_* callbacks.
-│   │   ├── hooks-woocommerce.php  [spec §5]  WC hook removals + godhuli_* WC action additions.
-│   │   └── hooks-admin.php        [spec §5]  Admin enqueues, notices, dashboard widgets.
+│   │   ├── hooks-header.php       [spec §5, impl §30-IMP1]  godhuli_header_* / godhuli_topbar_* via render_block + wp_body_open.
+│   │   ├── hooks-footer.php       [spec §5, impl §30-IMP1]  godhuli_footer_* via render_block; newsletter form default callback.
+│   │   ├── hooks-woocommerce.php  [spec §5, impl §30-IMP8]  WC wrapper replacement; breadcrumb hook; shop/product/cart hooks.
+│   │   └── hooks-admin.php        [spec §5]  Admin editor styles, update notices (AJAX dismiss), dashboard widget, body class.
 │   │
 │   └── helpers/                   [spec §4, §5]
-│       ├── helper-template.php    [spec §5]  Template utility functions: get_template_part wrappers.
-│       ├── helper-woocommerce.php [spec §5]  WC helper functions: price, product meta accessors.
-│       └── helper-schema.php      [implied §15]  Schema.org markup builders. godhuli_schema_markup.
+│       ├── helper-template.php    [spec §5]  body_class filter, post meta output, excerpt, pagination, godhuli_icon(), placeholders.
+│       ├── helper-woocommerce.php [spec §5]  Cart count/total/URL, product badge/image/price, mini-cart HTML, WC page guard.
+│       └── helper-schema.php      [impl §30-IMP9]  Schema.org JSON-LD builders. Dispatches by page context. godhuli_schema_markup filter bridges to WC product schema.
 │
 │   ── TRANSLATIONS ───────────────────────────────────────────────
 │
@@ -359,7 +361,7 @@ These files are not named in the spec's folder structure but are directly requir
 | `blocks/mega-menu/view.js` | §A7 Interactivity API for all client-side behavior | Dropdown open/close requires Interactivity API store |
 | `blocks/product-countdown/view.js` | §A7 Interactivity API | Live countdown timer requires reactive state |
 | `blocks/product-slider/view.js` | §A7 Interactivity API | Slide navigation requires reactive state |
-| `inc/helpers/helper-schema.php` | §15 Filter: `godhuli_schema_markup` | Schema builder helpers must live somewhere; helper layer is the correct place |
+| `inc/helpers/helper-schema.php` | §15 Filter: `godhuli_schema_markup` / IMP-9 | Schema builder helpers confirmed in helpers layer. Context-dispatched JSON-LD via `godhuli_build_schema()`. ✅ Implemented |
 | `patterns/homepage/best-sellers.php` | §8 Homepage Section 5: "BEST SELLERS — Product Query Block" | Section 5 is a distinct pattern, not a variant of featured-products |
 | `child-theme/` | §A5: "A child theme starter is in scope" | Explicit roadmap item §17 Phase 8 |
 | `.github/workflows/ci.yml` | §17 Phase 1: "CI pipeline setup (GitHub Actions: PHPCS, ESLint, PHPUnit)" | CI pipeline requires a workflow file |

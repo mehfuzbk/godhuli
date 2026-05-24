@@ -1,0 +1,29 @@
+/*!
+Theme Name:         Godhuli
+Theme URI:          https://example.com/godhuli
+Author:             Godhuli Team
+Author URI:         https://example.com
+Description:        A modern, premium Full Site Editing (FSE) WooCommerce theme. Clean, compact, and performance-first with mobile-first responsive design, WCAG accessibility compliance, and a complete eCommerce design system.
+Requires at least:  7.0
+Tested up to:       7.0
+Requires PHP:       8.2
+WC requires at least: 10.7.0
+WC tested up to:    10.7.0
+Version:            1.0.0
+License:            GNU General Public License v2 or later
+License URI:        https://www.gnu.org/licenses/gpl-2.0.html
+Text Domain:        godhuli
+Tags:               woocommerce, e-commerce, full-site-editing, block-theme, rtl-language-support, accessibility-ready, custom-colors, custom-logo, custom-menu, featured-images, footer-widgets, translation-ready, wide-blocks
+*/
+
+/*
+ * This file contains the theme header only.
+ * No styles are written here.
+ *
+ * All styles are located in:
+ *   assets/css/src/    — source files
+ *   assets/css/build/  — compiled output (enqueued via class-godhuli-enqueue.php)
+ *
+ * @package Godhuli
+ * @since   1.0.0
+ */

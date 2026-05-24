@@ -1,9 +1,9 @@
 # Godhuli Theme — Master Specification
 
-**Version:** 1.0  
-**Status:** Approved Architecture  
+**Version:** 1.0.4  
+**Status:** Approved Architecture — Phase 1 Implementation Decisions Recorded  
 **Date:** 2026-05-24  
-**Author:** Architecture Phase  
+**Author:** Architecture Phase / Phase 1 Code Generation  
 **Source of Truth:** This document supersedes all other planning artifacts.
 
 ---
@@ -314,7 +314,8 @@ godhuli/
 │   │   └── hooks-admin.php
 │   └── helpers/
 │       ├── helper-template.php
-│       └── helper-woocommerce.php
+│       ├── helper-woocommerce.php
+│       └── helper-schema.php
 │
 ├── languages/
 │   ├── godhuli.pot
@@ -451,6 +452,14 @@ godhuli/
 | `hooks-footer.php` | All `godhuli_footer_*` action callbacks. |
 | `hooks-woocommerce.php` | WooCommerce hook removals and additions. |
 | `hooks-admin.php` | Admin-side enqueues and customizations. |
+
+### `inc/helpers/` Files
+
+| File | Responsibility |
+|---|---|
+| `helper-template.php` | Template utility functions: `get_template_part` wrappers, body classes, post meta output, excerpt, pagination, SVG icons, placeholder images. |
+| `helper-woocommerce.php` | WooCommerce helpers: cart count/total/URL, product badge/image/price, stock status, mini-cart HTML, WC page detection. |
+| `helper-schema.php` | Schema.org JSON-LD builders: `godhuli_build_schema()` dispatcher, per-context schema assemblers (WebSite, Article, Product stub, BreadcrumbList, WebPage), Organization fragment. Outputs via `wp_head` priority 1. |
 
 ---
 
@@ -1850,7 +1859,120 @@ The following items are **deferred decisions** that must be resolved before the 
 
 ---
 
-*End of Godhuli Theme Master Specification v1.0.3*
+## 30. Implementation Decisions (Phase 1 Code Generation)
+
+The following decisions were made during Phase 1 PHP file generation and are recorded here as amendments to the architectural specification. All decisions are reflected in the generated files.
+
+### IMP-1 — FSE Hook Strategy (Header & Footer)
+
+**Decision:** All `godhuli_header_*` and `godhuli_footer_*` action hooks are fired via the `render_block_core/template-part` WordPress filter. Early hooks (`godhuli_body_open`, `godhuli_before_header`) use `wp_body_open` because the FSE pipeline provides no earlier native hook point. Template-part hooks detect the active template part via `str_starts_with($slug, 'header')` and `str_starts_with($slug, 'footer')`. Hook output is captured with `ob_start()`/`ob_get_clean()` and concatenated around `$block_content`.
+
+**Files:** `inc/hooks/hooks-header.php`, `inc/hooks/hooks-footer.php`
+
+**Rationale:** FSE block themes have no PHP template files (no `header.php`, `footer.php`). The `render_block_core/template-part` filter is the only reliable point to inject PHP output around rendered template parts in the FSE pipeline.
+
+---
+
+### IMP-2 — WooCommerce Class Instantiation Timing
+
+**Decision:** `class_exists('WooCommerce')` is not reliable in `functions.php` (plugins not fully loaded). `class-godhuli-woocommerce.php` is `require_once`'d unconditionally (the class definition is harmless without WooCommerce). Instantiation and `hooks-woocommerce.php` inclusion are gated behind a `plugins_loaded` callback (priority 10) where `class_exists('WooCommerce')` is reliable.
+
+```php
+add_action('plugins_loaded', static function(): void {
+    if (!class_exists('WooCommerce')) { return; }
+    new Godhuli_WooCommerce();
+    require_once GODHULI_INC_DIR . '/hooks/hooks-woocommerce.php';
+}, 10);
+```
+
+**Files:** `functions.php`, `class-godhuli-woocommerce.php`
+
+**Rationale:** Prevents fatal errors in environments where WooCommerce is deactivated. The class file is always parsed (no syntax errors at any time), but side effects (hook registrations) only occur when WooCommerce is active.
+
+---
+
+### IMP-3 — Content Width
+
+**Decision:** `$content_width` global is set to `1200` (matching the `content` layout width token in `theme.json`). Set in `Godhuli_Setup::setup()` via `$GLOBALS['content_width'] = 1200;`.
+
+**Files:** `class-godhuli-setup.php`
+
+---
+
+### IMP-4 — Script Loading Strategies
+
+**Decision:** `navigation.js` uses the `async` loading strategy because it must be available as early as possible (mobile nav may be needed before DOM-ready). All other JavaScript modules use `defer`. The Interactivity API (`wp-interactivity`) is declared as a dependency for `navigation.js` and `cart-sidebar.js`, ensuring WordPress loads the runtime before these modules execute.
+
+**Files:** `class-godhuli-enqueue.php`
+
+| Script | Strategy | Dependency |
+|---|---|---|
+| `navigation.js` | `async` | `wp-interactivity` |
+| `cart-sidebar.js` | `defer` | `wp-interactivity` |
+| `search.js` | `defer` | — |
+| `sticky-header.js` | `defer` | — |
+| `back-to-top.js` | `defer` | — |
+| `product-gallery.js` | `defer` | — (product pages only) |
+
+---
+
+### IMP-5 — Widget Areas Scope
+
+**Decision:** Two widget areas (`godhuli-sidebar-shop`, `godhuli-sidebar-blog`) are registered in `Godhuli_Setup::register_widget_areas()` for **plugin compatibility only**. They are not used in any FSE block template. Classic plugins that call `dynamic_sidebar()` or `is_active_sidebar()` can still target these widget areas. FSE layout is handled entirely by block template parts.
+
+**Files:** `class-godhuli-setup.php`
+
+---
+
+### IMP-6 — CSS Dependency Chain
+
+**Decision:** `godhuli-style` (the main compiled stylesheet) declares `wp-block-library` as its only dependency. This ensures WordPress's core block styles are loaded and available before Godhuli's component CSS. `godhuli-woocommerce` declares `godhuli-style` as its dependency.
+
+**Dependency chain:** `wp-block-library` → `godhuli-style` → `godhuli-woocommerce`
+
+**Files:** `class-godhuli-enqueue.php`
+
+---
+
+### IMP-7 — Asset Version Strategy
+
+**Decision:** Asset versions are determined at runtime by `Godhuli_Enqueue::get_asset_version(string $path): string`:
+- **Debug mode** (`WP_DEBUG === true`): Returns `filemtime($path)` as a string — ensures cache-busting on every file save during development.
+- **Production** (`WP_DEBUG === false`): Returns the `GODHULI_VERSION` constant — stable version string avoids unnecessary cache invalidation on CDN.
+
+All `wp_enqueue_style()` and `wp_enqueue_script()` calls are wrapped in a `file_exists()` guard. If the compiled asset does not exist (e.g., build not yet run), the enqueue is silently skipped — no fatal errors.
+
+**Files:** `class-godhuli-enqueue.php`
+
+---
+
+### IMP-8 — WooCommerce Wrapper Replacement Strategy
+
+**Decision:** The default WooCommerce content wrappers (`woocommerce_output_content_wrapper` / `woocommerce_output_content_wrapper_end`) are removed and replaced with a lightweight `<div class="godhuli-woocommerce-wrap">` wrapper. This is required because WooCommerce's internal JS (add-to-cart, notices, fragments) relies on the `woocommerce_before_main_content` / `woocommerce_after_main_content` hook pair being present. A completely empty hook pair causes WooCommerce UI features to misfire.
+
+The WooCommerce breadcrumb is also removed from its default position at `woocommerce_before_main_content` priority 20. A `godhuli_breadcrumbs` action hook fires at the same position, allowing child themes to supply custom breadcrumb implementations.
+
+**Files:** `inc/hooks/hooks-woocommerce.php`
+
+---
+
+### IMP-9 — Schema.org Output Architecture
+
+**Decision:** JSON-LD structured data is output on `wp_head` at priority 1 (before other head output) via a single `godhuli_build_schema()` dispatcher. Context detection uses WordPress conditional tags (`is_front_page()`, `is_singular('post')`, `is_product()`, etc.) mapped to schema type builders. The `godhuli_schema_markup` filter bridges to `Godhuli_WooCommerce::add_product_schema()` for product-specific data, preserving clean separation between the core schema system and WooCommerce integration.
+
+| Context | Schema Type | Builder |
+|---|---|---|
+| Front page | `WebSite` | `godhuli_schema_website()` |
+| Single post | `Article` | `godhuli_schema_article()` |
+| Product (WC) | `Product` | `godhuli_schema_product_stub()` + filter |
+| Archive/Tax | `BreadcrumbList` | `godhuli_schema_breadcrumb()` |
+| Other singular | `WebPage` | `godhuli_schema_webpage()` |
+
+**Files:** `inc/helpers/helper-schema.php`, `inc/classes/class-godhuli-woocommerce.php`
+
+---
+
+*End of Godhuli Theme Master Specification v1.0.4*
 
 *This document is the sole source of truth for all implementation phases. Any deviation from this specification must be recorded as an amendment with version increment and rationale.*
 
@@ -1864,3 +1986,4 @@ The following items are **deferred decisions** that must be resolved before the 
 | 1.0.1 | 2026-05-24 | Folder Structure Phase | Corrected §4 Folder Structure to match §3 Component Hierarchy: added `parts/content/content-search.html` and `parts/woocommerce/product-gallery.html`, which were listed in §3 but omitted from §4. No architectural decisions changed. |
 | 1.0.2 | 2026-05-24 | Architecture Phase | Added PHP syntax check scope rule to §28 Coding Standards (PHP). Added Assumption Resolution Protocol subsection to §1. Added Rule C-9 (placeholder design tokens) to §19 Customization System Rules. |
 | 1.0.3 | 2026-05-24 | Design Token Phase | Replaced §18 Design System Decisions with fully resolved Global Design Token system. Resolved D-1 (color palette — full semantic + neutral + dark mode + badge + gradient tokens defined). Resolved D-2 (font family — Inter / sans-serif). Added Design Philosophy, Animation System, Button System, Product Card System, Header System Tokens, Footer System Tokens, and Token Implementation Rules. Updated shadow token naming (deprecated sm/base/md/lg/xl/inner; replaced with sm/md/lg/hover with resolved values). Updated border radius xl from 24px→16px and renamed full→round. Superseded numeric spacing scale with named t-shirt token system as canonical design language. Updated §29 deferred decisions table with resolved/pending status. |
+| 1.0.4 | 2026-05-24 | Phase 1 Code Generation | Added §30 Implementation Decisions recording 9 architectural choices made during PHP code generation: IMP-1 (FSE hook strategy via render_block filter), IMP-2 (WC instantiation on plugins_loaded), IMP-3 (content width 1200px), IMP-4 (script loading strategies — navigation async, others defer), IMP-5 (widget areas for plugin compat only), IMP-6 (CSS dependency chain), IMP-7 (asset versioning — filemtime in debug, GODHULI_VERSION in production), IMP-8 (WC wrapper replacement strategy), IMP-9 (Schema.org output architecture). Updated §4 folder structure to add `helper-schema.php`. Added `inc/helpers/` table to §5. |
